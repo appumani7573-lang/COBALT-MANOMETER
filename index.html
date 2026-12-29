@@ -87,17 +87,35 @@
   function adjustSelected(delta) {
     if (selectedNode === 0) {
       tanks.a.target = clamp(tanks.a.target + delta, 0, 100);
+      tanks.a.pressure = tanks.a.target;
       setMessage("TANK A TARGET: " + Math.round(tanks.a.target) + " BAR", 2);
     } else if (selectedNode === 1) {
       tanks.b.target = clamp(tanks.b.target + delta, 0, 100);
+      tanks.b.pressure = tanks.b.target;
       setMessage("TANK B TARGET: " + Math.round(tanks.b.target) + " BAR", 2);
     } else {
       differentialLevel = clamp(differentialLevel + delta, 0, 100);
       const avg = (tanks.a.target + tanks.b.target) / 2;
       tanks.a.target = clamp(avg + differentialLevel / 2, 0, 100);
       tanks.b.target = clamp(avg - differentialLevel / 2, 0, 100);
+      tanks.a.pressure = tanks.a.target;
+      tanks.b.pressure = tanks.b.target;
       setMessage("DIFFERENTIAL TARGET: " + Math.round(differentialLevel) + " BAR", 2);
     }
+  }
+
+  function equalizeConnected() {
+    if (!valveOpen.value) {
+      setMessage("OPEN LINK VALVE BEFORE EQUALIZING", 3);
+      return;
+    }
+    const average = (tanks.a.pressure + tanks.b.pressure) / 2;
+    tanks.a.pressure = average;
+    tanks.b.pressure = average;
+    tanks.a.target = average;
+    tanks.b.target = average;
+    differentialLevel = 0;
+    setMessage("CONNECTED COLUMNS EQUALIZED — " + average.toFixed(1) + " BAR", 3);
   }
 
   function reset() {
@@ -127,6 +145,7 @@
     if (win) { reset(); return; }
     if (near(pump.x, pump.y, pump, 8)) {
       tanks.a.target = Math.min(100, tanks.a.target + 20);
+      tanks.a.pressure = tanks.a.target;
       shake = 0.15;
       setMessage("TANK A PRESSURE: " + Math.round(tanks.a.target) + " BAR", 2);
       return;
@@ -167,6 +186,11 @@
     keys._digit1 = keys.Digit1;
     keys._digit2 = keys.Digit2;
     keys._digit3 = keys.Digit3;
+
+    if (!keys._q && keys.KeyQ) equalizeConnected();
+    if (!keys._space && keys.Space) equalizeConnected();
+    keys._q = keys.KeyQ;
+    keys._space = keys.Space;
 
     if (!keys._plus && (keys.Equal || keys.BracketRight || keys.PageUp)) adjustSelected(5);
     if (!keys._minus && (keys.Minus || keys.BracketLeft || keys.PageDown)) adjustSelected(-5);
@@ -460,12 +484,23 @@
     ctx.fillStyle = "#ffb347";
     ctx.font = "11px Courier New";
     ctx.fillText("TARGET ΔP  " + targetDiff.toFixed(1) + " BAR", 640, 294);
+
+    ctx.fillStyle = valveOpen.value ? "#163e46" : "#30271d";
+    ctx.strokeStyle = valveOpen.value ? "#55efff" : "#ffb347";
+    ctx.lineWidth = 2;
+    roundedRect(700, 245, 100, 34, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = valveOpen.value ? "#55efff" : "#ffb347";
+    ctx.font = "bold 11px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("EQUALIZE", 750, 258);
+    ctx.font = "9px Courier New";
+    ctx.fillText("Q / SPACE", 750, 272);
   }
 
   function drawNodeSelection() {
     const nodes = [
-      { x: 310, y: 305, r: 42, level: tanks.a.target, label: "A" },
-      { x: 545, y: 305, r: 42, level: tanks.b.target, label: "B" },
+      { x: 310, y: 305, r: 42, level: tanks.a.pressure, label: "A" },
+      { x: 545, y: 305, r: 42, level: tanks.b.pressure, label: "B" },
       { x: 640, y: 220, r: 44, level: differentialLevel, label: "D" }
     ];
     const n = nodes[selectedNode];
@@ -584,7 +619,7 @@
     ctx.fillText("PRESSURE ROUTING PUZZLE // SECTOR 07", 38, 72);
 
     ctx.fillStyle = "rgba(3, 8, 12, .84)";
-    roundedRect(W - 300, 20, 280, 132, 8); ctx.fill();
+    roundedRect(W - 300, 20, 280, 156, 8); ctx.fill();
     ctx.fillStyle = "#a9e8f4";
     ctx.font = "bold 13px Courier New";
     ctx.fillText("CONTROLS", W - 280, 43);
@@ -595,6 +630,7 @@
     ctx.fillText("TAB / 1-3  SELECT NODE", W - 280, 103);
     ctx.fillText("[ ] / - =  ADJUST", W - 280, 122);
     ctx.fillText("MOUSE CLICK/DRAG/WHEEL", W - 280, 141);
+    ctx.fillText("Q / SPACE  EQUALIZE", W - 280, 160);
 
     ctx.fillStyle = "rgba(2, 7, 10, .92)";
     roundedRect(W / 2 - 260, H - 62, 520, 42, 7); ctx.fill();
@@ -679,6 +715,10 @@
 
   canvas.addEventListener("pointerdown", e => {
     const p = canvasPoint(e);
+    if (p.x >= 700 && p.x <= 800 && p.y >= 245 && p.y <= 279) {
+      equalizeConnected();
+      return;
+    }
     const node = nodeAt(p.x, p.y);
     if (node >= 0) {
       selectNode(node);
@@ -690,7 +730,8 @@
   });
   canvas.addEventListener("pointermove", e => {
     const p = canvasPoint(e);
-    canvas.style.cursor = nodeAt(p.x, p.y) >= 0 ? "ns-resize" : "crosshair";
+    const overEqualize = p.x >= 700 && p.x <= 800 && p.y >= 245 && p.y <= 279;
+    canvas.style.cursor = overEqualize ? "pointer" : nodeAt(p.x, p.y) >= 0 ? "ns-resize" : "crosshair";
     if (dragNode >= 0) {
       const delta = (dragLastY - p.y) * .35 - dragLastDelta;
       dragLastDelta += delta;
