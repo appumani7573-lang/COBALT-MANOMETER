@@ -379,8 +379,15 @@
 
   function drawManometer(x, y, pressure, label) {
     const level = 42 - pressure * .25;
+    ctx.strokeStyle = "#34718a";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(x - 28, y - 20); ctx.lineTo(x - 28, y + 45);
+    ctx.arc(x, y + 45, 28, Math.PI, 0, false);
+    ctx.lineTo(x + 28, y - 20);
+    ctx.stroke();
     ctx.strokeStyle = "#88dfff";
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(x - 28, y - 20); ctx.lineTo(x - 28, y + 45);
     ctx.arc(x, y + 45, 28, Math.PI, 0, false);
@@ -393,10 +400,66 @@
     ctx.arc(x, y + 45, 28, Math.PI, 0, false);
     ctx.lineTo(x + 28, y + level);
     ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#9befff";
+    ctx.fillRect(x - 31, level - 3, 8, 6);
+    ctx.fillRect(x + 23, level - 3, 8, 6);
     ctx.fillStyle = "#a8efff";
     ctx.font = "12px Courier New";
     ctx.textAlign = "center";
     ctx.fillText(label, x, y - 32);
+  }
+
+  function drawDifferentialTube() {
+    const leftLevel = 42 - tanks.a.pressure * .25;
+    const rightLevel = 42 - tanks.b.pressure * .25;
+    const currentDiff = tanks.a.pressure - tanks.b.pressure;
+    const targetDiff = tanks.a.target - tanks.b.target;
+
+    ctx.strokeStyle = "#34718a";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(615, 155); ctx.lineTo(615, 220);
+    ctx.arc(640, 220, 25, Math.PI, 0, false);
+    ctx.lineTo(665, 155);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#88dfff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(615, 155); ctx.lineTo(615, 220);
+    ctx.arc(640, 220, 25, Math.PI, 0, false);
+    ctx.lineTo(665, 155);
+    ctx.stroke();
+
+    ctx.fillStyle = "#26b8df";
+    ctx.beginPath();
+    ctx.moveTo(615, leftLevel);
+    ctx.lineTo(615, 220);
+    ctx.arc(640, 220, 25, Math.PI, 0, false);
+    ctx.lineTo(665, rightLevel);
+    ctx.lineTo(665, 245);
+    ctx.arc(640, 220, 25, 0, Math.PI, false);
+    ctx.lineTo(615, 245);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#9befff";
+    ctx.fillRect(610, leftLevel - 3, 10, 6);
+    ctx.fillRect(660, rightLevel - 3, 10, 6);
+    ctx.fillStyle = "#63efff";
+    ctx.font = "bold 12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("A", 615, 147);
+    ctx.fillText("B", 665, 147);
+    ctx.fillStyle = "#a8efff";
+    ctx.font = "12px Courier New";
+    ctx.fillText("DIFFERENTIAL U-TUBE", 640, 137);
+    ctx.fillStyle = "#55efff";
+    ctx.font = "bold 13px Courier New";
+    ctx.fillText("ΔP A-B  " + currentDiff.toFixed(1) + " BAR", 640, 277);
+    ctx.fillStyle = "#ffb347";
+    ctx.font = "11px Courier New";
+    ctx.fillText("TARGET ΔP  " + targetDiff.toFixed(1) + " BAR", 640, 294);
   }
 
   function drawNodeSelection() {
@@ -570,24 +633,7 @@
     drawValve();
     drawPump();
 
-    // Differential U-tube.
-    ctx.strokeStyle = "#88dfff";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(615, 155); ctx.lineTo(615, 220);
-    ctx.arc(640, 220, 25, Math.PI, 0, false);
-    ctx.lineTo(665, 155);
-    ctx.stroke();
-    const diff = Math.abs(tanks.a.pressure - tanks.b.pressure);
-    ctx.fillStyle = "#26b8df";
-    ctx.beginPath();
-    ctx.moveTo(615, 194 - diff * .15);
-    ctx.lineTo(615, 220); ctx.arc(640, 220, 25, Math.PI, 0, false);
-    ctx.lineTo(665, 194 - diff * .15); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#a8efff";
-    ctx.font = "12px Courier New";
-    ctx.textAlign = "center";
-    ctx.fillText("DIFFERENTIAL U-TUBE", 640, 137);
+    drawDifferentialTube();
 
     gates.forEach(drawGate);
     drawElevator();
