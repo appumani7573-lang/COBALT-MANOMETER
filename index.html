@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deep Crust Cobalt Mines</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #05080d; }
+    body {
+      display: grid;
+      place-items: center;
+      font-family: "Courier New", monospace;
+      color: #d8f4ff;
+    }
+    canvas {
+      width: min(100vw, 177.7778vh);
+      height: min(100vh, 56.25vw);
+      display: block;
+      image-rendering: auto;
+      cursor: crosshair;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" aria-label="Deep Crust Cobalt Mines pressure puzzle game"></canvas>
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const W = 1280;
+  const H = 720;
+  const keys = {};
+  const touch = { left: false, right: false, up: false, down: false, interact: false };
+  let lastTime = performance.now();
+  let message = "PUMP TANK A TO 100 BAR — PRESS E AT THE PUMP";
+  let messageTimer = 5;
+  let win = false;
+  let shake = 0;
+
+  const player = { x: 95, y: 575, r: 15, speed: 210, facing: 1 };
+  const pump = { x: 175, y: 520, r: 34 };
+  const valve = { x: 495, y: 330, r: 34 };
+  const elevator = { x: 1195, y: 545, r: 42 };
+  const tanks = {
+    a: { pressure: 0, target: 0, x: 175, y: 120, w: 105, h: 155 },
+    b: { pressure: 0, target: 0, x: 405, y: 120, w: 105, h: 155 }
+  };
+  const valveOpen = { value: false };
+  const gates = [
+    { x: 745, y: 300, w: 22, h: 350, open: false, threshold: 70, tank: "a", label: "GATE 1" },
+    { x: 1040, y: 300, w: 22, h: 350, open: false, threshold: 55, tank: "b", label: "GATE 2" }
+  ];
+  const crystals = [
+    [80, 405, 0.8], [235, 385, 1], [315, 590, 0.7], [675, 430, 0.9],
+    [885, 390, 0.75], [1110, 410, 1], [1220, 350, 0.7]
+  ];
+  const rocks = [
+    [20, 260, 50, 28], [250, 255, 60, 35], [410, 250, 48, 25],
+    [575, 260, 55, 32], [820, 250, 65, 25], [960, 255, 45, 30],
+    [1120, 265, 55, 25]
+  ];
+
+  function setMessage(text, seconds = 3) {
+    message = text;
+    messageTimer = seconds;
+  }
+
+  function reset() {
+    player.x = 95;
+    player.y = 575;
+    tanks.a.pressure = 0;
+    tanks.a.target = 0;
+    tanks.b.pressure = 10;
+    tanks.b.target = 10;
+    valveOpen.value = false;
+    gates.forEach(g => g.open = false);
+    win = false;
+    setMessage("PUMP TANK A TO 100 BAR — PRESS E AT THE PUMP", 5);
+  }
+
+  function dist(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function near(x, y, obj, extra = 0) {
+    return Math.hypot(player.x - x, player.y - y) < obj.r + player.r + extra;
+  }
+
+  function interact() {
+    if (win) { reset(); return; }
+    if (near(pump.x, pump.y, pump, 8)) {
+      tanks.a.target = Math.min(100, tanks.a.target + 20);
+      shake = 0.15;
+      setMessage("TANK A PRESSURE: " + Math.round(tanks.a.target) + " BAR", 2);
+      return;
+    }
+    if (near(valve.x, valve.y, valve, 8)) {
+      valveOpen.value = !valveOpen.value;
+      setMessage(valveOpen.value ? "LINK VALVE OPEN — TANKS EQUALIZING" : "LINK VALVE CLOSED", 2.5);
+      return;
+    }
+    if (near(elevator.x, elevator.y, elevator, 12)) {
+      if (gates.every(g => g.open)) {
+        win = true;
+        setMessage("SHAFT REACHED — PRESS R TO RESTART", 99);
+      } else {
+        setMessage("ELEVATOR LOCKED — OPEN BOTH PRESSURE GATES", 3);
+      }
+      return;
+    }
+    setMessage("NO INTERACTION — MOVE CLOSER TO A CONSOLE", 2);
+  }
+
+  function update(dt) {
+    messageTimer = Math.max(0, messageTimer - dt);
+    shake = Math.max(0, shake - dt);
+    if (keys.KeyR) reset();
+
+    let dx = 0, dy = 0;
+    if (keys.ArrowLeft || keys.KeyA || touch.left) dx -= 1;
+    if (keys.ArrowRight || keys.KeyD || touch.right) dx += 1;
+    if (keys.ArrowUp || keys.KeyW || touch.up) dy -= 1;
+    if (keys.ArrowDown || keys.KeyS || touch.down) dy += 1;
+    if (dx || dy) {
+      const l = Math.hypot(dx, dy);
+      dx /= l; dy /= l;
+      player.facing = dx ? Math.sign(dx) : player.facing;
+      const oldX = player.x, oldY = player.y;
+      player.x += dx * player.speed * dt;
+      player.y += dy * player.speed * dt;
+
+      // Cave floor and ceiling bounds.
+      player.x = Math.max(25, Math.min(W - 25, player.x));
+      player.y = Math.max(335, Math.min(655, player.y));
+
+      // Static rock barriers.
+      for (const r of rocks) {
+        const cx = Math.max(r[0], Math.min(player.x, r[0] + r[2]));
+        const cy = Math.max(r[1], Math.min(player.y, r[1] + r[3]));
+        if (Math.hypot(player.x - cx, player.y - cy) < player.r) {
+          player.x = oldX; player.y = oldY;
+        }
+      }
+
+      // Pressure gates block movement while closed.
+      for (const g of gates) {
+        if (!g.open &&
+            player.x + player.r > g.x && player.x - player.r < g.x + g.w &&
+            player.y + player.r > g.y && player.y - player.r < g.y + g.h) {
+          player.x = oldX; player.y = oldY;
+        }
+      }
+    }
+
+    // Pressure relaxes toward targets. Open valve equalizes linked tanks.
+    tanks.a.pressure += (tanks.a.target - tanks.a.pressure) * dt * 1.8;
+    tanks.b.pressure += (tanks.b.target - tanks.b.pressure) * dt * 1.8;
+    if (valveOpen.value) {
+      const avg = (tanks.a.target + tanks.b.target) / 2;
+      tanks.a.target = avg;
+      tanks.b.target = avg;
+    }
+    tanks.a.pressure += (tanks.a.target - tanks.a.pressure) * dt * 2.5;
+    tanks.b.pressure += (tanks.b.target - tanks.b.pressure) * dt * 2.5;
+
+    gates.forEach(g => {
+      const p = tanks[g.tank].pressure;
+      if (p >= g.threshold) g.open = true;
+    });
+
+    if (keys.KeyE && !keys._e) interact();
+    keys._e = keys.KeyE;
+    if (touch.interact) {
+      interact();
+      touch.interact = false;
+    }
+  }
+
+  function roundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+
+  function drawBackground() {
+    const gradient = ctx.createLinearGradient(0, 0, 0, H);
+    gradient.addColorStop(0, "#101929");
+    gradient.addColorStop(0.42, "#0a1018");
+    gradient.addColorStop(1, "#05080d");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+
+    // Distant mine shafts.
+    ctx.fillStyle = "#071019";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 300);
+    ctx.lineTo(90, 270);
+    ctx.lineTo(170, 315);
+    ctx.lineTo(275, 275);
+    ctx.lineTo(390, 320);
+    ctx.lineTo(510, 275);
+    ctx.lineTo(650, 320);
+    ctx.lineTo(790, 275);
+    ctx.lineTo(915, 315);
+    ctx.lineTo(1040, 270);
+    ctx.lineTo(1160, 310);
+    ctx.lineTo(1280, 270);
+    ctx.lineTo(1280, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mine ceiling strata.
+    ctx.strokeStyle = "rgba(41, 89, 112, .18)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 30 + i * 38);
+      for (let x = 0; x <= W; x += 80) {
+        ctx.lineTo(x, 30 + i * 38 + Math.sin(x * .012 + i) * 12);
+      }
+      ctx.stroke();
+    }
+
+    // Floor.
+    ctx.fillStyle = "#090d12";
+    ctx.fillRect(0, 655, W, 65);
+    ctx.strokeStyle = "#1a3040";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 655);
+    ctx.lineTo(W, 655);
+    ctx.stroke();
+
+    // Rail track.
+    ctx.strokeStyle = "#3a4851";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 676); ctx.lineTo(W, 676);
+    ctx.moveTo(0, 692); ctx.lineTo(W, 692);
+    ctx.stroke();
+    ctx.strokeStyle = "#20292f";
+    ctx.lineWidth = 3;
+    for (let x = 0; x < W; x += 45) {
+      ctx.beginPath(); ctx.moveTo(x, 666); ctx.lineTo(x + 12, 704); ctx.stroke();
+    }
+
+    // Cobalt crystals.
+    crystals.forEach(([x, y, s]) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s, s);
+      ctx.fillStyle = "#0b72ad";
+      ctx.strokeStyle = "#55dfff";
+      ctx.lineWidth = 1.5;
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * 11, 18);
+        ctx.lineTo(i * 11 - 8, -10);
+        ctx.lineTo(i * 11 + 2, -28);
+        ctx.lineTo(i * 11 + 9, -8);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // Rock obstacles.
+    rocks.forEach(r => {
+      ctx.fillStyle = "#1b252d";
+      ctx.strokeStyle = "#2e4654";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r[0], r[1] + r[3]);
+      ctx.lineTo(r[0] + 8, r[1] + 5);
+      ctx.lineTo(r[0] + r[2] * .55, r[1]);
+      ctx.lineTo(r[0] + r[2], r[1] + 9);
+      ctx.lineTo(r[0] + r[2] - 4, r[1] + r[3]);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+
+    // Fog / dust.
+    ctx.fillStyle = "rgba(70, 140, 160, .025)";
+    for (let i = 0; i < 35; i++) {
+      const x = (i * 193) % W, y = 325 + ((i * 67) % 290);
+      ctx.beginPath(); ctx.arc(x, y, 2 + (i % 4), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function drawTank(tank, label, color) {
+    const { x, y, w, h } = tank;
+    ctx.fillStyle = "#192a35";
+    ctx.strokeStyle = "#5c8594";
+    ctx.lineWidth = 3;
+    roundedRect(x, y, w, h, 18); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#0b1219";
+    roundedRect(x + 8, y + 8, w - 16, h - 16, 12); ctx.fill();
+    const fillH = (tank.pressure / 100) * (h - 22);
+    const g = ctx.createLinearGradient(0, y + h - fillH, 0, y + h);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "#103955");
+    ctx.fillStyle = g;
+    roundedRect(x + 10, y + h - fillH - 10, w - 20, fillH + 2, 9); ctx.fill();
+    ctx.fillStyle = "#bcecff";
+    ctx.font = "bold 15px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(label, x + w / 2, y - 15);
+    ctx.font = "bold 13px Courier New";
+    ctx.fillText(Math.round(tank.pressure) + " BAR", x + w / 2, y + h + 22);
+    ctx.fillStyle = "#5f7882";
+    ctx.fillRect(x + w / 2 - 18, y - 8, 36, 8);
+  }
+
+  function drawPipe(x1, y1, x2, y2, open) {
+    ctx.strokeStyle = "#263e49";
+    ctx.lineWidth = 17;
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.strokeStyle = open ? "#39d8ff" : "#73909a";
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+
+  function drawManometer(x, y, pressure, label) {
+    const level = 42 - pressure * .25;
+    ctx.strokeStyle = "#88dfff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x - 28, y - 20); ctx.lineTo(x - 28, y + 45);
+    ctx.arc(x, y + 45, 28, Math.PI, 0, false);
+    ctx.lineTo(x + 28, y - 20);
+    ctx.stroke();
+    ctx.fillStyle = "#27a6d6";
+    ctx.beginPath();
+    ctx.moveTo(x - 28, y + level);
+    ctx.lineTo(x - 28, y + 45);
+    ctx.arc(x, y + 45, 28, Math.PI, 0, false);
+    ctx.lineTo(x + 28, y + level);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#a8efff";
+    ctx.font = "12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(label, x, y - 32);
+  }
+
+  function drawValve() {
+    const open = valveOpen.value;
+    ctx.save();
+    ctx.translate(valve.x, valve.y);
+    ctx.fillStyle = "#18252d";
+    ctx.strokeStyle = "#6a98a6";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = open ? "#38ecff" : "#ffb347";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(-16, 0); ctx.lineTo(16, 0);
+    ctx.moveTo(0, -16); ctx.lineTo(0, 16);
+    ctx.stroke();
+    ctx.fillStyle = open ? "#38ecff" : "#ffb347";
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#a9dce8";
+    ctx.font = "bold 12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(open ? "LINK OPEN" : "LINK CLOSED", valve.x, valve.y + 52);
+  }
+
+  function drawPump() {
+    ctx.fillStyle = "#17242c";
+    ctx.strokeStyle = "#6e99a5";
+    ctx.lineWidth = 3;
+    roundedRect(pump.x - 28, pump.y - 25, 56, 50, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#1cc5ed";
+    ctx.beginPath(); ctx.arc(pump.x, pump.y - 3, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#08212b";
+    ctx.fillRect(pump.x - 8, pump.y - 7, 16, 8);
+    ctx.fillStyle = "#9bd7e4";
+    ctx.font = "bold 12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("PRESSURE PUMP", pump.x, pump.y + 42);
+  }
+
+  function drawGate(g) {
+    ctx.fillStyle = g.open ? "rgba(41, 218, 255, .12)" : "#26343c";
+    ctx.strokeStyle = g.open ? "#30daf7" : "#6a7d84";
+    ctx.lineWidth = 3;
+    ctx.fillRect(g.x, g.y, g.w, g.h);
+    ctx.strokeRect(g.x, g.y, g.w, g.h);
+    if (!g.open) {
+      ctx.fillStyle = "#0d151b";
+      for (let y = g.y + 8; y < g.y + g.h; y += 24) {
+        ctx.fillRect(g.x + 5, y, g.w - 10, 10);
+      }
+    }
+    ctx.fillStyle = g.open ? "#3cf3ff" : "#ffb347";
+    ctx.font = "bold 13px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(g.label + " " + (g.open ? "OPEN" : g.threshold + " BAR"), g.x + g.w / 2, g.y - 14);
+  }
+
+  function drawElevator() {
+    ctx.fillStyle = "#101920";
+    ctx.strokeStyle = "#66dbea";
+    ctx.lineWidth = 3;
+    ctx.fillRect(elevator.x - 42, elevator.y - 70, 84, 105);
+    ctx.strokeRect(elevator.x - 42, elevator.y - 70, 84, 105);
+    ctx.fillStyle = "#1b3942";
+    ctx.fillRect(elevator.x - 34, elevator.y - 61, 68, 88);
+    ctx.fillStyle = "#31dbef";
+    ctx.fillRect(elevator.x - 4, elevator.y - 61, 8, 88);
+    ctx.fillStyle = "#a8efff";
+    ctx.font = "bold 12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("SHAFT ELEVATOR", elevator.x, elevator.y - 83);
+  }
+
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.scale(player.facing, 1);
+    ctx.fillStyle = "#d9eff4";
+    ctx.beginPath(); ctx.arc(0, -9, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#1b86a8";
+    ctx.fillRect(-11, 1, 22, 22);
+    ctx.fillStyle = "#f0b06b";
+    ctx.fillRect(-5, 20, 5, 12);
+    ctx.fillRect(4, 20, 5, 12);
+    ctx.fillStyle = "#63e8ff";
+    ctx.fillRect(7, -13, 7, 5);
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    ctx.fillStyle = "rgba(3, 8, 12, .84)";
+    roundedRect(20, 20, 345, 73, 8); ctx.fill();
+    ctx.fillStyle = "#73ecff";
+    ctx.font = "bold 18px Courier New";
+    ctx.textAlign = "left";
+    ctx.fillText("DEEP CRUST COBALT MINES", 38, 49);
+    ctx.fillStyle = "#8eb0bb";
+    ctx.font = "13px Courier New";
+    ctx.fillText("PRESSURE ROUTING PUZZLE // SECTOR 07", 38, 72);
+
+    ctx.fillStyle = "rgba(3, 8, 12, .84)";
+    roundedRect(W - 300, 20, 280, 88, 8); ctx.fill();
+    ctx.fillStyle = "#a9e8f4";
+    ctx.font = "bold 13px Courier New";
+    ctx.fillText("CONTROLS", W - 280, 43);
+    ctx.fillStyle = "#85aeb9";
+    ctx.font = "12px Courier New";
+    ctx.fillText("WASD / ARROWS  MOVE", W - 280, 65);
+    ctx.fillText("E  INTERACT    R  RESET", W - 280, 84);
+
+    ctx.fillStyle = "rgba(2, 7, 10, .92)";
+    roundedRect(W / 2 - 260, H - 62, 520, 42, 7); ctx.fill();
+    ctx.fillStyle = messageTimer > 0 ? "#74efff" : "#5d8490";
+    ctx.font = "bold 14px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText(message, W / 2, H - 36);
+
+    if (win) {
+      ctx.fillStyle = "rgba(2, 9, 13, .88)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#55efff";
+      ctx.font = "bold 42px Courier New";
+      ctx.textAlign = "center";
+      ctx.fillText("SHAFT REACHED", W / 2, H / 2 - 35);
+      ctx.fillStyle = "#b5eaf2";
+      ctx.font = "18px Courier New";
+      ctx.fillText("PRESSURE NETWORK STABILIZED", W / 2, H / 2 + 10);
+      ctx.fillStyle = "#ffb347";
+      ctx.fillText("PRESS R TO RESTART", W / 2, H / 2 + 55);
+    }
+  }
+
+  function draw() {
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - .5) * 8, (Math.random() - .5) * 8);
+    drawBackground();
+
+    // Main pressure network.
+    drawPipe(280, 195, 405, 195, valveOpen.value);
+    drawPipe(280, 215, 405, 215, valveOpen.value);
+    drawTank(tanks.a, "TANK A", "#0d89c2");
+    drawTank(tanks.b, "TANK B", "#0d89c2");
+    drawManometer(310, 305, tanks.a.pressure, "A MANOMETER");
+    drawManometer(545, 305, tanks.b.pressure, "B MANOMETER");
+    drawValve();
+    drawPump();
+
+    // Differential U-tube.
+    ctx.strokeStyle = "#88dfff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(615, 155); ctx.lineTo(615, 220);
+    ctx.arc(640, 220, 25, Math.PI, 0, false);
+    ctx.lineTo(665, 155);
+    ctx.stroke();
+    const diff = Math.abs(tanks.a.pressure - tanks.b.pressure);
+    ctx.fillStyle = "#26b8df";
+    ctx.beginPath();
+    ctx.moveTo(615, 194 - diff * .15);
+    ctx.lineTo(615, 220); ctx.arc(640, 220, 25, Math.PI, 0, false);
+    ctx.lineTo(665, 194 - diff * .15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#a8efff";
+    ctx.font = "12px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("DIFFERENTIAL U-TUBE", 640, 137);
+
+    gates.forEach(drawGate);
+    drawElevator();
+    drawPlayer();
+    drawHUD();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = Math.min(.033, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("keydown", e => {
+    keys[e.code] = true;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventEventDefault?.();
+  });
+  window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+  // Lightweight touch controls for narrow screens.
+  function addTouchButton(label, x, y, key) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    Object.assign(btn.style, {
+      position: "fixed", left: x + "px", top: y + "px", width: "54px", height: "54px",
+      opacity: ".45", background: "#163846", color: "#dffcff", border: "1px solid #70d7e8",
+      borderRadius: "50%", font: "bold 20px Courier New", zIndex: "10", touchAction: "none"
+    });
+    const down = e => { e.preventDefault(); touch[key] = true; };
+    const up = e => { e.preventDefault(); touch[key] = false; };
+    btn.addEventListener("pointerdown", down);
+    btn.addEventListener("pointerup", up);
+    btn.addEventListener("pointercancel", up);
+    document.body.appendChild(btn);
+  }
+  if ("ontouchstart" in window || navigator.maxTouchPoints > 0) {
+    addTouchButton("▲", 25, innerHeight - 130, "up");
+    addTouchButton("▼", 25, innerHeight - 70, "down");
+    addTouchButton("◀", 70, innerHeight - 70, "left");
+    addTouchButton("▶", 130, innerHeight - 70, "right");
+    addTouchButton("E", innerWidth - 78, innerHeight - 95, "interact");
+  }
+
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
