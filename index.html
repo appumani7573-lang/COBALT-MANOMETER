@@ -40,6 +40,11 @@
   let messageTimer = 5;
   let win = false;
   let shake = 0;
+  let selectedNode = 0;
+  let differentialLevel = 0;
+  let dragNode = -1;
+  let dragLastY = 0;
+  let dragLastDelta = 0;
 
   const player = { x: 95, y: 575, r: 15, speed: 210, facing: 1 };
   const pump = { x: 175, y: 520, r: 34 };
@@ -69,6 +74,32 @@
     messageTimer = seconds;
   }
 
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function selectNode(index) {
+    selectedNode = index;
+    const names = ["TANK A MANOMETER", "TANK B MANOMETER", "DIFFERENTIAL U-TUBE"];
+    setMessage(names[index] + " SELECTED — ADJUST WITH WHEEL / DRAG / KEYS", 3);
+  }
+
+  function adjustSelected(delta) {
+    if (selectedNode === 0) {
+      tanks.a.target = clamp(tanks.a.target + delta, 0, 100);
+      setMessage("TANK A TARGET: " + Math.round(tanks.a.target) + " BAR", 2);
+    } else if (selectedNode === 1) {
+      tanks.b.target = clamp(tanks.b.target + delta, 0, 100);
+      setMessage("TANK B TARGET: " + Math.round(tanks.b.target) + " BAR", 2);
+    } else {
+      differentialLevel = clamp(differentialLevel + delta, 0, 100);
+      const avg = (tanks.a.target + tanks.b.target) / 2;
+      tanks.a.target = clamp(avg + differentialLevel / 2, 0, 100);
+      tanks.b.target = clamp(avg - differentialLevel / 2, 0, 100);
+      setMessage("DIFFERENTIAL TARGET: " + Math.round(differentialLevel) + " BAR", 2);
+    }
+  }
+
   function reset() {
     player.x = 95;
     player.y = 575;
@@ -79,6 +110,8 @@
     valveOpen.value = false;
     gates.forEach(g => g.open = false);
     win = false;
+    selectedNode = 0;
+    differentialLevel = 0;
     setMessage("PUMP TANK A TO 100 BAR — PRESS E AT THE PUMP", 5);
   }
 
@@ -120,11 +153,31 @@
     shake = Math.max(0, shake - dt);
     if (keys.KeyR) reset();
 
+    const shiftHeld = keys.ShiftLeft || keys.ShiftRight;
+    if (shiftHeld && keys.ArrowUp && !keys._shiftUp) adjustSelected(5);
+    if (shiftHeld && keys.ArrowDown && !keys._shiftDown) adjustSelected(-5);
+    keys._shiftUp = shiftHeld && keys.ArrowUp;
+    keys._shiftDown = shiftHeld && keys.ArrowDown;
+
+    if (!keys._tab && keys.Tab) selectNode((selectedNode + 1) % 3);
+    keys._tab = keys.Tab;
+    if (!keys._digit1 && keys.Digit1) selectNode(0);
+    if (!keys._digit2 && keys.Digit2) selectNode(1);
+    if (!keys._digit3 && keys.Digit3) selectNode(2);
+    keys._digit1 = keys.Digit1;
+    keys._digit2 = keys.Digit2;
+    keys._digit3 = keys.Digit3;
+
+    if (!keys._plus && (keys.Equal || keys.BracketRight || keys.PageUp)) adjustSelected(5);
+    if (!keys._minus && (keys.Minus || keys.BracketLeft || keys.PageDown)) adjustSelected(-5);
+    keys._plus = keys.Equal || keys.BracketRight || keys.PageUp;
+    keys._minus = keys.Minus || keys.BracketLeft || keys.PageDown;
+
     let dx = 0, dy = 0;
     if (keys.ArrowLeft || keys.KeyA || touch.left) dx -= 1;
     if (keys.ArrowRight || keys.KeyD || touch.right) dx += 1;
-    if (keys.ArrowUp || keys.KeyW || touch.up) dy -= 1;
-    if (keys.ArrowDown || keys.KeyS || touch.down) dy += 1;
+    if (!shiftHeld && (keys.ArrowUp || keys.KeyW || touch.up)) dy -= 1;
+    if (!shiftHeld && (keys.ArrowDown || keys.KeyS || touch.down)) dy += 1;
     if (dx || dy) {
       const l = Math.hypot(dx, dy);
       dx /= l; dy /= l;
@@ -346,6 +399,28 @@
     ctx.fillText(label, x, y - 32);
   }
 
+  function drawNodeSelection() {
+    const nodes = [
+      { x: 310, y: 305, r: 42, level: tanks.a.target, label: "A" },
+      { x: 545, y: 305, r: 42, level: tanks.b.target, label: "B" },
+      { x: 640, y: 220, r: 44, level: differentialLevel, label: "D" }
+    ];
+    const n = nodes[selectedNode];
+    ctx.save();
+    ctx.strokeStyle = "#65efff";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r + 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#65efff";
+    ctx.font = "bold 11px Courier New";
+    ctx.textAlign = "center";
+    ctx.fillText("SELECTED " + n.label + "  " + Math.round(n.level) + " BAR", n.x, n.y + n.r + 27);
+    ctx.restore();
+  }
+
   function drawValve() {
     const open = valveOpen.value;
     ctx.save();
@@ -446,7 +521,7 @@
     ctx.fillText("PRESSURE ROUTING PUZZLE // SECTOR 07", 38, 72);
 
     ctx.fillStyle = "rgba(3, 8, 12, .84)";
-    roundedRect(W - 300, 20, 280, 88, 8); ctx.fill();
+    roundedRect(W - 300, 20, 280, 132, 8); ctx.fill();
     ctx.fillStyle = "#a9e8f4";
     ctx.font = "bold 13px Courier New";
     ctx.fillText("CONTROLS", W - 280, 43);
@@ -454,6 +529,9 @@
     ctx.font = "12px Courier New";
     ctx.fillText("WASD / ARROWS  MOVE", W - 280, 65);
     ctx.fillText("E  INTERACT    R  RESET", W - 280, 84);
+    ctx.fillText("TAB / 1-3  SELECT NODE", W - 280, 103);
+    ctx.fillText("[ ] / - =  ADJUST", W - 280, 122);
+    ctx.fillText("MOUSE CLICK/DRAG/WHEEL", W - 280, 141);
 
     ctx.fillStyle = "rgba(2, 7, 10, .92)";
     roundedRect(W / 2 - 260, H - 62, 520, 42, 7); ctx.fill();
@@ -514,6 +592,7 @@
     gates.forEach(drawGate);
     drawElevator();
     drawPlayer();
+    drawNodeSelection();
     drawHUD();
     ctx.restore();
   }
@@ -528,9 +607,59 @@
 
   window.addEventListener("keydown", e => {
     keys[e.code] = true;
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventEventDefault?.();
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(e.code)) e.preventDefault();
   });
   window.addEventListener("keyup", e => { keys[e.code] = false; });
+
+  function canvasPoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * W / rect.width,
+      y: (e.clientY - rect.top) * H / rect.height
+    };
+  }
+
+  function nodeAt(x, y) {
+    const nodes = [
+      { x: 310, y: 305, r: 48 },
+      { x: 545, y: 305, r: 48 },
+      { x: 640, y: 220, r: 52 }
+    ];
+    for (let i = 0; i < nodes.length; i++) {
+      if (Math.hypot(x - nodes[i].x, y - nodes[i].y) <= nodes[i].r) return i;
+    }
+    return -1;
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    const p = canvasPoint(e);
+    const node = nodeAt(p.x, p.y);
+    if (node >= 0) {
+      selectNode(node);
+      dragNode = node;
+      dragLastY = p.y;
+      dragLastDelta = 0;
+      canvas.setPointerCapture(e.pointerId);
+    }
+  });
+  canvas.addEventListener("pointermove", e => {
+    const p = canvasPoint(e);
+    canvas.style.cursor = nodeAt(p.x, p.y) >= 0 ? "ns-resize" : "crosshair";
+    if (dragNode >= 0) {
+      const delta = (dragLastY - p.y) * .35 - dragLastDelta;
+      dragLastDelta += delta;
+      adjustSelected(delta);
+    }
+  });
+  canvas.addEventListener("pointerup", e => {
+    dragNode = -1;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointercancel", () => { dragNode = -1; });
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    adjustSelected(e.deltaY < 0 ? 5 : -5);
+  }, { passive: false });
 
   // Lightweight touch controls for narrow screens.
   function addTouchButton(label, x, y, key) {
